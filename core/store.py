@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import contextmanager
 from core.images import image_url
 from core.text_entities import decode_entities
 from datetime import timezone, datetime, timedelta
@@ -53,8 +54,20 @@ class Store:
         c.execute("UPDATE programmes SET title=decode_epg_required(title), description=decode_epg_entities(description) WHERE channel IN (SELECT id FROM channels WHERE source='tricolor') AND (instr(title,'&')>0 OR instr(description,'&')>0)")
         c.execute("UPDATE channels SET name=decode_epg_required(name) WHERE source='tricolor' AND instr(name,'&')>0")
         c.execute('INSERT INTO data_migrations(name) VALUES (?)',(key,))
+    @contextmanager
     def db(self):
-        return sqlite3.connect(self.path,timeout=30)
+        # Each checkout opens a fresh connection and closes it on exit, so the
+        # ~230 `with self.db() as c` call sites never leak file descriptors.
+        # The previous raw connect() only ever released on GC, which is why the
+        # test suite hit WinError 32 / "Too many open files". The inner `with
+        # conn` preserves the exact commit-on-success / rollback-on-error
+        # transaction semantics callers already rely on.
+        conn=sqlite3.connect(self.path,timeout=30)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
     def put(self,source,channel,day,events,cache_scope=None,replace_scope=False):
         if not events: raise ValueError('Empty schedule; preserving previous data')
         cid=f'{source}.{channel.id}'
