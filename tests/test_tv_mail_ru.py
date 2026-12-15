@@ -5,10 +5,14 @@ from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 from unittest.mock import patch
 import httpx
+import re
 from core.models import StopSource, ScheduleNotPublished, ScheduleUnavailable
 from sources.tv_mail_ru.parser import (
-    Source, parse_events, parse_channel, logo_url, ZONE, RESIZER, PAGE_SIZE,
+    Source, parse_events, parse_channel, logo_url, event_url, event_description,
+    ZONE, RESIZER, PAGE_SIZE, OG_DESCRIPTION,
 )
+
+EVENT_RE = re.compile(r'/[a-z0-9-]+/event/[0-9]{1,12}/?')
 
 DAY = date(2026, 12, 16)
 TOKEN = 'SyntheticTestToken123'
@@ -32,7 +36,9 @@ def window(day=DAY):
 
 
 def event(name='Synthetic programme', eid=1, day=DAY, sh=5, sm=0, eh=6, em=30):
-    return {'id': eid, 'url': f'/moskva/event/{eid}/', 'name': name,
+    # Живой API отдаёт url с учётным query event_id (иной, чем id в пути);
+    # парсер должен принять его и строить каноничный адрес без query.
+    return {'id': eid, 'url': f'/moskva/event/{eid}/?event_id={1000000+eid}', 'name': name,
             'start': f'{sh:02d}:{sm:02d}', 'start_ts': ts(day, sh, sm),
             'stop_ts': ts(day, eh, em), 'category_id': 1, 'image': None}
 
@@ -51,14 +57,29 @@ def params_of(req):
     return {k: v[0] for k, v in parse_qs(req.content.decode()).items()}
 
 
-def make_handler(schedule_fn, robots=ROBOTS, page_html=PAGE_HTML):
+def event_page(eid=1, description=''):
+    """A minimal public event page carrying the announcement, as observed."""
+    return ('<html><head><meta charset="utf-8">'
+            '<meta property="og:description" content="' + description
+            + '"></head><body></body></html>')
+
+
+def make_handler(schedule_fn, robots=ROBOTS, page_html=PAGE_HTML, event_fn=None):
+    def html(text, headers=None):
+        # Явный content-type: у httpx.Response(content=...) его нет по умолчанию,
+        # а парсер сверяет expected_type='text/html' (как у test_ostwest).
+        return httpx.Response(200, headers={'content-type': 'text/html'},
+                              content=text.encode('utf-8'))
     def handler(req):
         if req.url.path == '/robots.txt':
             return httpx.Response(200, text=robots)
         if req.url.path == '/moskva/':
-            return httpx.Response(200, text=page_html)
+            return html(page_html)
         if req.url.path == '/ajax/service/index/schedule/':
             return schedule_fn(req)
+        if EVENT_RE.fullmatch(req.url.path):
+            if event_fn: return event_fn(req.url.path)
+            return html(event_page())
         return httpx.Response(404)
     return handler
 
@@ -111,6 +132,70 @@ class TvMailRuTests(unittest.TestCase):
             parse_events([event(sh=5, eh=7), event(eid=2, sh=6, eh=8)], DAY)
         with self.assertRaises(ValueError):  # unordered
             parse_events([event(eid=1, sh=6, eh=7), event(eid=2, sh=5, eh=6)], DAY)
+
+    def test_parse_event_url_and_description(self):
+        # Живой формат с query event_id: каноничный адрес — путь без query.
+        self.assertEqual(event_url(event(eid=7)), 'https://tv.mail.ru/moskva/event/7/')
+        self.assertEqual(event_url(dict(event(), url='/moskva/event/835404/?event_id=287660654')),
+                         'https://tv.mail.ru/moskva/event/835404/')
+        self.assertEqual(event_url(dict(event(), url='/moskva/event/7/?event_id=9999999999999')), '')
+        self.assertEqual(event_url(dict(event(), url='')), '')
+        self.assertEqual(event_url(dict(event(), url='//evil.com/x')), '')
+        self.assertEqual(event_url(dict(event(), url='https://evil.com/moskva/event/7/')), '')
+        self.assertEqual(event_url(dict(event(), url='/search/x')), '')
+        self.assertEqual(event_url(dict(event(), url='/moskva/event/7/?x=1')), '')
+        self.assertEqual(event_url(dict(event(), url='/moskva/event/7/?event_id=1#frag')), '')
+        self.assertEqual(event_url(dict(event(), url=None)), '')
+        self.assertEqual(event_description(httpx.Response(
+            200, html=event_page(description='Анонс &amp; синопсис'))), 'Анонс &amp; синопсис'.replace('&amp;', '&'))
+        self.assertEqual(event_description(httpx.Response(200, html='<html></html>')), '')
+        self.assertEqual(event_description(httpx.Response(
+            200, html=event_page(description='x' * 10001))), '')
+
+    def test_schedule_fills_descriptions(self):
+        fetched = []
+        def schedule_fn(req):
+            return httpx.Response(200, json=payload(items=[channel(events=[
+                event('A'), event('B', eid=2, sh=7, eh=8)])], has_next=False))
+        def event_fn(path):
+            fetched.append(path)
+            # content= вместо text=: MockTransport иначе перекодирует кириллицу
+            # (cp1251); заголовок нужен сверке expected_type='text/html'.
+            return httpx.Response(200, headers={'content-type': 'text/html'},
+                                  content=event_page(description='Описание передачи').encode('utf-8'))
+        with httpx.Client(transport=httpx.MockTransport(
+                make_handler(schedule_fn, event_fn=event_fn))) as client, \
+                patch('sources.tv_mail_ru.time.sleep'):
+            s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
+            ch = parse_channel(channel())
+            events = s.schedule(ch, DAY)
+            self.assertEqual([e.description for e in events], ['Описание передачи'] * 2)
+            self.assertEqual(len(fetched), 2)  # one page per event of this channel
+            events2 = s.schedule(ch, DAY)  # cached pages: descriptions reused, no new requests
+            self.assertEqual([e.description for e in events2], ['Описание передачи'] * 2)
+            self.assertEqual(len(fetched), 2)
+
+    def test_description_page_absent_keeps_schedule(self):
+        def schedule_fn(req):
+            return httpx.Response(200, json=payload(items=[channel(events=[event()])], has_next=False))
+        def event_fn(path):
+            return httpx.Response(404)
+        with httpx.Client(transport=httpx.MockTransport(
+                make_handler(schedule_fn, event_fn=event_fn))) as client, \
+                patch('sources.tv_mail_ru.time.sleep'):
+            s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
+            events = s.schedule(parse_channel(channel()), DAY)
+            self.assertEqual(events[0].title, 'Synthetic programme')
+            self.assertEqual(events[0].description, '')  # schedule survives, no description
+            self.assertNotIn(1, s.descriptions)  # nothing cached from a failed page
+
+    def test_parse_events_descriptions(self):
+        raw = [event('A'), event('B', eid=2, sh=7, eh=8)]
+        events = parse_events(raw, DAY, descriptions={1: 'Текст A', 2: 'Текст B'})
+        self.assertEqual([e.description for e in events], ['Текст A', 'Текст B'])
+        self.assertEqual(parse_events(raw, DAY)[0].description, '')  # backwards compatible
+        with self.assertRaises(ValueError):  # invalid event id is refused
+            parse_events([dict(event(), id='oops')], DAY, descriptions={1: 'x'})
 
     def test_overnight_tail_and_morning_anchor(self):
         # Реальная форма данных (live-наблюдение 15–16.12.2026): страница дня D

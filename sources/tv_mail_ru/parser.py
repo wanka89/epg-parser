@@ -1,11 +1,15 @@
 """Adapter for the tv.mail.ru schedule, based on the observed public AJAX API.
 
 The site is a JavaScript app; its schedule service returns JSON for a whole
-broadcast day (channels plus their events), paginated. Requests reuse an
-ordinary browser session cookie and the CSRF token published on the public
-page itself — no private credentials, no redirects, no anti-bot circumvention.
-Network access respects robots.txt and stops on denial.
+broadcast day (channels plus their events), paginated. The schedule JSON has
+no per-programme text besides the title; each event carries its own public
+detail page whose meta og:description holds the announcement, which is
+fetched lazily per event (best effort). Requests reuse an ordinary browser
+session cookie and the CSRF token published on the public page itself — no
+private credentials, no redirects, no anti-bot circumvention. Network access
+respects robots.txt and stops on denial.
 """
+import html
 import json
 import logging
 import re
@@ -40,6 +44,11 @@ ISO_DATE=re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
 UUID=re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
 LOGO_KEY=re.compile(r'[A-Za-z0-9_-]{1,300}')
 CHANNEL_PATH=re.compile(r'/[a-z0-9-]+/channel/[0-9]{1,10}/?')
+EVENT_PATH=re.compile(r'/[a-z0-9-]+/event/[0-9]{1,12}/?')
+# Live-наблюдение 15.12.2026: единственная страница события несёт текст в
+# meta og:description (и в анонсе ArticleTeaserDescription, но с другим
+# синтаксисом вёрстки); og-тег стабилен и не зависит от хешей CSS-классов.
+OG_DESCRIPTION=re.compile(r'<meta property="og:description" content="([^"]*)"')
 log=logging.getLogger(__name__)
 
 def integer(value,label,maximum=4102444800):
@@ -57,6 +66,37 @@ def text_field(value,label,max_length=10000,required=False):
         raise ValueError('Invalid '+label)
     value=value.strip()
     if required and not value: raise ValueError('Empty '+label)
+    return value
+
+def event_url(row):
+    """Build only the observed same-host event layout; never trust a payload URL.
+
+    Live API отдаёт url с учётным query `?event_id=<id>`; сам сайт считает его
+    мусорным параметром (robots.txt: Clean-param event_id /*/event/*/), поэтому
+    каноничный адрес — путь без query. Прочие query и фрагменты отвергаются."""
+    path=row.get('url')
+    if not isinstance(path,str) or not path.startswith('/') or path.startswith('//') or '#' in path:
+        return ''
+    route,marker,query=path.partition('?')
+    if marker and not re.fullmatch(r'event_id=[0-9]{1,12}',query): return ''
+    p=urlsplit(urljoin(HOST,route))
+    if (p.scheme=='https' and p.netloc==urlsplit(HOST).netloc
+            and not p.query and not p.fragment and EVENT_PATH.fullmatch(p.path)):
+        return HOST+p.path
+    return ''
+
+def event_description(response):
+    """Read the announcement from a public event page (best effort, bounded)."""
+    try:
+        raw=response.content
+    except httpx.ResponseNotRead:
+        return ''
+    try: text=raw.decode('utf-8')
+    except UnicodeError: return ''
+    found=OG_DESCRIPTION.search(text)
+    if not found: return ''
+    value=html.unescape(found.group(1)).strip()
+    if len(value)>10000: return ''
     return value
 
 def logo_url(picture):
@@ -86,13 +126,15 @@ def parse_channel(row):
             url=HOST+p.path
     return Channel(cid,name,url,logo_url(row.get('logo_picture')),True)
 
-def parse_events(raw,day):
+def parse_events(raw,day,descriptions=None):
     """Timestamps are absolute unix seconds; refuse any date shift silently.
 
     The broadcast day runs morning-to-morning (MORNING_HOUR MSK anchor): page D
     carries day D's daytime plus the overnight tail of day D+1 (starts 00:00 to
     MORNING_HOUR MSK), which never appears on page D+1 itself. Events starting
-    before this day's anchor belong to the previous day and are refused."""
+    before this day's anchor belong to the previous day and are refused.
+    `descriptions` maps an event id to announcement text (None when the detail
+    page was not read or carried none)."""
     if not isinstance(raw,list): raise ValueError('Invalid events list')
     if len(raw)>400: raise ValueError('Too many events for one day')
     if not raw: raise ScheduleNotPublished('No events in channel response')
@@ -107,7 +149,8 @@ def parse_events(raw,day):
         if b<=a: raise ValueError('Invalid event interval')
         if a<start or a>=end or b>end+timedelta(days=1):
             raise ValueError('Event outside the expected broadcast day; refusing date shift')
-        events.append(Programme(a,title,b))
+        eid=integer(row.get('id'),'event ID',999999999)
+        events.append(Programme(a,title,b,description=(descriptions or {}).get(eid,'')))
     for x,y in zip(events,events[1:]):
         if x.start>=y.start or x.stop>y.start:
             raise ValueError('Duplicate, unordered or overlapping programmes')
@@ -123,6 +166,7 @@ class Source(HTTPSource):
         self.region=region
         self.init_http(HOST,AGENT,max(2,float(config.get('delay',3))),client)
         self.cache={}
+        self.descriptions={}
         self.csrf=''
         self.candidate_count=0
         self.last_channel_name=''
@@ -184,6 +228,32 @@ class Source(HTTPSource):
             self._bootstrap(refresh=True)
             return self._post(body,retried=True)
         return parsed
+    def _descriptions(self,events):
+        """Fetch per-event announcements from the public detail pages.
+
+        Best effort by design: a missing tag, a non-200 status or a malformed
+        body simply leaves the programme without a description and never stops
+        the schedule, which is the primary data. robots.txt applies to every
+        page; the existing delay paces the requests."""
+        wanted={}
+        for row in events:
+            if not isinstance(row,dict): continue
+            try:
+                eid=integer(row.get('id'),'event ID',999999999)
+            except ValueError: continue
+            url=event_url(row)
+            if url and eid not in wanted: wanted[eid]=url
+        todo={eid:url for eid,url in wanted.items() if eid not in self.descriptions}
+        for eid,url in todo.items():
+            self.require_allowed(url,self._robots_text)
+            try:
+                response=self.response(url,limit=MAX_BYTES,expected_type='text/html')
+            except StopSource:
+                log.warning('tv.mail.ru: description page unreadable for event %d; continuing without it',eid)
+                break  # robots denial or transport failure: skip the rest, keep the schedule
+            self.descriptions[eid]=event_description(response)
+            if self.descriptions[eid]: log.info('tv.mail.ru: description loaded for event %d',eid)
+        return self.descriptions
     def _day(self,day):
         """Fetch one whole broadcast day; every channel of the day shares it."""
         if day in self.cache: return self.cache[day]
@@ -253,4 +323,7 @@ class Source(HTTPSource):
         if row is None: raise ScheduleUnavailable('Channel absent from this broadcast day')
         ch,raw=row
         self.last_channel_name=ch.name; self.last_channel_logo=ch.logo
-        return parse_events(raw,day)
+        # Описания подтягиваются лениво: только для событий этого канала,
+        # один раз на запуск; ошибки страниц описаний расписание не рвут.
+        self._descriptions(raw if isinstance(raw,list) else [])
+        return parse_events(raw,day,self.descriptions)

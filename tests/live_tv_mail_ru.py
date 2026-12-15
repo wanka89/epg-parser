@@ -29,6 +29,8 @@ def probe(source):
     if not checked:
         raise ValueError('Ни один канал не вернул расписание')
     print(f'Проверено каналов: {checked}', flush=True)
+    described = sum(1 for e in events if e.description)
+    print(f'Описания: {described}/{len(events)} программ на последнем проверенном канале', flush=True)
 
 def main():
     if os.environ.get('EPG_LIVE_AUTHORIZED') != 'true':
