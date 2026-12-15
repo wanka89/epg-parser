@@ -1,4 +1,4 @@
-import unittest, tempfile, sqlite3
+import unittest, tempfile
 from pathlib import Path
 from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
@@ -12,6 +12,7 @@ import warnings
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from sources.demo import Source
 from core.store import Store
+from tests.dbutil import open_db
 from core.images import image_url
 from core.models import Channel, Programme
 
@@ -435,7 +436,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'db'
             start=datetime.now(timezone.utc)
-            with sqlite3.connect(path) as c:
+            with open_db(path) as c:
                 c.execute('CREATE TABLE channels(id TEXT PRIMARY KEY, source TEXT, name TEXT)')
                 c.execute('CREATE TABLE programmes(channel TEXT, day TEXT, start TEXT, stop TEXT, title TEXT, description TEXT, category TEXT, PRIMARY KEY(channel,day,start))')
                 c.execute('INSERT INTO channels VALUES (?,?,?)',('demo.1','demo','Test'))

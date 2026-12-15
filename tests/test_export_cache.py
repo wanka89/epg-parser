@@ -1,5 +1,5 @@
 import gzip
-import sqlite3
+import os
 import tempfile
 import threading
 import unittest
@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 from core.export_cache import ExportCache
+from tests.dbutil import open_db
 
 
 class ExportCacheTests(unittest.TestCase):
@@ -15,7 +16,7 @@ class ExportCacheTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root=Path(temp.name)
         self.db=self.root/'test.sqlite'
-        with sqlite3.connect(self.db) as c:
+        with open_db(self.db) as c:
             c.execute('CREATE TABLE programmes(title TEXT)')
         for kind in ('manual','auto'):
             (self.root/kind).mkdir()
@@ -40,7 +41,7 @@ class ExportCacheTests(unittest.TestCase):
 
     def test_db_changes_invalidate(self):
         self.get()
-        with sqlite3.connect(self.db) as c:
+        with open_db(self.db) as c:
             c.execute("INSERT INTO programmes VALUES ('New')")
         self.build.return_value=b'<tv><programme>New</programme></tv>'
         self.assertEqual(gzip.decompress(self.get()),self.build.return_value)
@@ -64,6 +65,11 @@ class ExportCacheTests(unittest.TestCase):
         tmp=path.with_suffix('.tmp')
         tmp.write_bytes(b'new')
         tmp.replace(path)
+        # Same name, same size, same file index: only the mtime can differ.
+        # On coarse-grained filesystem clocks a fast replace can keep the old
+        # mtime, so pin it explicitly instead of relying on write timing.
+        st=path.stat()
+        os.utime(path,ns=(st.st_atime_ns,st.st_mtime_ns+10**9))
         self.get()
         manual=self.root/'manual'/path.name
         manual.write_bytes(b'manual')
@@ -77,7 +83,7 @@ class ExportCacheTests(unittest.TestCase):
 
     def test_changed_during_build_not_retained(self):
         def mutate():
-            with sqlite3.connect(self.db) as c:
+            with open_db(self.db) as c:
                 c.execute("INSERT INTO programmes VALUES ('New')")
             return b'<tv/>'
         self.build.side_effect=mutate
@@ -156,7 +162,7 @@ class ExportCacheTests(unittest.TestCase):
             self.assertNotIn(a,self.cache.entries)
             self.context=a
             self.get()
-            with sqlite3.connect(self.db) as c:
+            with open_db(self.db) as c:
                 c.execute("INSERT INTO programmes VALUES ('New')")
             self.context=b
             self.get()
