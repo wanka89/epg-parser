@@ -112,6 +112,21 @@ class MailTvTests(unittest.TestCase):
         with self.assertRaises(ValueError):  # unordered
             parse_events([event(eid=1, sh=6, eh=7), event(eid=2, sh=5, eh=6)], DAY)
 
+    def test_overnight_tail_and_morning_anchor(self):
+        # Реальная форма данных (live-наблюдение 15–16.12.2026): страница дня D
+        # содержит также ночной «хвост» дня D+1 — старты 00:00–04:59 MSK, — и его
+        # нет на странице самого D+1, поэтому он принадлежит расписанию дня D.
+        tail = event('Ночной эфир', eid=9, day=DAY + timedelta(days=1), sh=0, sm=30, eh=1, em=15)
+        events = parse_events([event('A', eid=1), tail], DAY)
+        self.assertEqual([e.title for e in events], ['A', 'Ночной эфир'])
+        # Утренний марафон из хвоста может заканчиваться существенно позже якоря.
+        marathon = event('Лови ритм', eid=10, day=DAY + timedelta(days=1), sh=4, sm=0, eh=11, em=0)
+        self.assertEqual(len(parse_events([marathon], DAY)), 1)
+        with self.assertRaises(ValueError):  # старт после утреннего якоря следующего дня
+            parse_events([event(day=DAY + timedelta(days=1), sh=5, sm=30)], DAY)
+        with self.assertRaises(ValueError):  # старт до якоря текущего дня (чужой день)
+            parse_events([event(day=DAY, sh=4, sm=30)], DAY)
+
     def test_pagination_shared_by_channels(self):
         requests = []
         def schedule_fn(req):

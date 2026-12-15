@@ -28,6 +28,11 @@ PAGE_SIZE=SOURCE_META['page_size']  # Observed page size of the public AJAX API.
 MAX_PAGES=60
 MAX_BYTES=2*1024*1024
 ZONE=ZoneInfo('Europe/Moscow')
+# Наблюдение live-данных (15–16.12.2026, регион Москва, 497 каналов): сутки сайта
+# идут «от утра до утра» — сетка дня D покрывает [D 05:00 MSK, D+1 05:00 MSK) и
+# дополнительно содержит ночной «хвост» дня D+1 (старты 00:00–04:59 MSK), которого
+# нет на странице самого D+1. Якорь 05:00 наблюдался у всех каналов обоих дней.
+MORNING_HOUR=5
 RESIZER='https://resizer.mail.ru/p/'
 LOGO_EXT={'png','jpg','jpeg','webp'}
 CSRF=re.compile(r'name="csrf-token" content="([!-~]{8,512})"')
@@ -82,11 +87,16 @@ def parse_channel(row):
     return Channel(cid,name,url,logo_url(row.get('logo_picture')),True)
 
 def parse_events(raw,day):
-    """Timestamps are absolute unix seconds; refuse any date shift silently."""
+    """Timestamps are absolute unix seconds; refuse any date shift silently.
+
+    The broadcast day runs morning-to-morning (MORNING_HOUR MSK anchor): page D
+    carries day D's daytime plus the overnight tail of day D+1 (starts 00:00 to
+    MORNING_HOUR MSK), which never appears on page D+1 itself. Events starting
+    before this day's anchor belong to the previous day and are refused."""
     if not isinstance(raw,list): raise ValueError('Invalid events list')
     if len(raw)>400: raise ValueError('Too many events for one day')
     if not raw: raise ScheduleNotPublished('No events in channel response')
-    start=datetime.combine(day,datetime.min.time(),ZONE)
+    start=datetime(day.year,day.month,day.day,MORNING_HOUR,0,tzinfo=ZONE)
     end=start+timedelta(days=1)
     events=[]
     for row in raw:
