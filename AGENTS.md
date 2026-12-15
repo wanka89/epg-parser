@@ -5,7 +5,8 @@
 ## Что НЕ читать целиком (экономия токенов)
 
 - `README.md` (566 строк) — пересказ истории версий (132 секции), дублирует CHANGELOG; целиком не читать.
-- `main.py` (~2100 строк) — ищи нужную функцию по имени (`grep -n 'def collect'`), не открывай файл целиком.
+- `main.py` (~670 строк) — состояние и движок сбора; ищи функцию по имени
+  (`grep -n 'def collect'`), не открывай файл целиком. HTTP-эндпоинты — в `api/`.
 - `CHANGELOG.md` — только последние 10 версий; старые в `docs/changelog/archive.md`, ищи по `^## 0\.0\.1\.NNN`.
 - `webui/static/app.js` (213 КБ) — только через поиск по имени функции/строки.
 - `sources/*/channels.json`, `regions.json`, `picon_220x132/` — это данные и картинки, не код; в контекст не нужны.
@@ -26,7 +27,9 @@ UI-сообщения и комментарии во многих местах �
 ## Карта проекта
 
 ```
-main.py                 # всё приложение: сбор, планировщик, все HTTP-эндпоинты (~2100 строк)
+main.py                 # состояние, движок сбора и планировщик (~670 строк) + подключение api-роутеров
+api/                    # HTTP-эндпоинты по доменам: 11 модулей с APIRouter (shared/export/channels/
+                        # aliases/profiles/iptv/picons/catalogues/diagnostics/programmes/control)
 core/                   # ~50 модулей доменной логики
 sources/                # модули источников (плагинаются реестром)
 webui/                  # index.html + static/app.js + app.css (SPA)
@@ -86,19 +89,27 @@ CHANGELOG.md            # последние 10 версий; старые — d
 (экспериментальный одиночный, `catalogue_mode=single`, часовой пояс Europe/Berlin
 пока не подтверждён), `demo.py`. Имена папок должны проходить `[a-z][a-z0-9_]*`.
 
-### main.py — что где
+### main.py и api/ — что где
 
-- Глобальное состояние: `state`, `picon_state`, `settings()`/`save()` (конфиг под
-  `config_lock`), события `lock`, `stop`, `cancel`, `paused`, `duplicate_scan_lock`.
-- `collect(names, target, manual)` — весь цикл сбора: очередь источников,
-  по каналам по дням (`delta` от -1 до `days_forward-1`), свежий кэш из SQLite
-  (`progress.fresh_days` → reused), inline-пиконы (`InlinePicons`), статистика `stat`.
-- Планировщик `scheduler()` каждые 10 с: `due_sources` → `launch`; в простое —
-  `idle_auto_merge`, `idle_quality`, `idle_aliases`.
-- Эндпоинты: `/epg.xml`, `/epg.xml.gz`, `/api/status`, `/api/channels`,
-  `/api/channel-groups/...` (audit, duplicates, merge-plan, merge-batch, undo,
-  exclusions, lookup, quality-history), `/api/epg/profiles...`, `/api/picon-library/...`,
-  `/api/sources`, `/api/picon-output` и др.
+- **main.py** — глобальное состояние (`state`, `picon_state`, `settings()`/`save()`
+  под `config_lock`, события `lock`, `stop`, `cancel`, `paused`, `duplicate_scan_lock`),
+  `collect(names, target, manual)` (очередь источников, дни `delta` от -1 до
+  `days_forward-1`, свежий кэш `progress.fresh_days` → reused, inline-пиконы,
+  статистика), планировщик `scheduler()` (каждые 10 с: `due_sources` → `launch`,
+  в простое `idle_auto_merge`/`idle_quality`/`idle_aliases`). В конце файла —
+  подключение роутеров из `api/` (`app.include_router`).
+- **api/** — все HTTP-эндпоинты по доменам, каждый модуль заводит `router=APIRouter()`:
+  `shared.py` (общие HTTP-хелперы: `esc`, `enabled`, `prepare_export`,
+  `export_context`, `playlist_json`, `channel_logo_view`, `picon_json` и др.),
+  `export.py` (`/epg.xml`, `/epg.xml.gz`, настройки выборки), `channels.py`
+  (`/api/channels`, `/api/channel-groups/...`), `aliases.py`, `profiles.py`,
+  `iptv.py` (плейлисты), `picons.py` (самый большой: загрузка/коллекция пиконов),
+  `catalogues.py`, `diagnostics.py` (качество, история источников), `programmes.py`
+  (guide), `control.py` (`/api/status`, `/api/sources`, настройки, dashboard, `/`).
+- **Контракт**: обработчики резолвят рантайм-имена (`store`, `settings`, `REGISTRY`,
+  `lock`, ...) через `main.X` во время вызова (модули делают `import main`), поэтому
+  monkeypatch `main.*` в тестах работает. Не присваивай такие имена локально в api-
+  модулях и не импортируй api-модули напрямую до инициализации main.
 
 ## Правила и конвенции (важно)
 
@@ -127,7 +138,7 @@ $env:EPG_TEST_MODE='1'; python -m unittest discover -s tests -q
 # (pytest тоже работает, если установлен; в requirements.txt его нет)
 
 # Перед коммитом — тот же набор, что гоняет CI:
-python -m compileall -q core sources tests main.py
+python -m compileall -q api core sources tests main.py
 node --check webui/static/app.js
 node tests/test_ui_lists.cjs
 
@@ -155,13 +166,15 @@ CI: `.github/workflows/ci.yml` (тесты), `live-yandex.yml` (live-прове�
 - «Как собирается расписание» → `main.py: collect()`, `core/progress.py`, `core/store.py`.
 - «Новый источник» → скопировать паттерн `sources/ostwest/` (самый маленький полный пример),
   зарегистрировать через `SOURCE_META`, добавить тест по образцу `tests/test_ostwest.py`.
-- «Выдача XMLTV / профилей» → `prepare_export`, `store.xml`, `core/standalone_epg.py`.
+- «Выдача XMLTV / профилей» → `api/shared.py: prepare_export`, `api/export.py`,
+  `store.xml`, `core/standalone_epg.py`.
 - «Пиконы» → `core/picon_*.py` + поиск в `docs/changelog/archive.md` по `^## 0\.0\.1\.14[2-9]`.
 - «UI» → `webui/static/app.js` (весь фронт, но только grep!), тест `tests/test_ui_lists.cjs` (node).
 - «Автообъединение/дубликаты» → `core/auto_merge.py`, `core/group_audit.py`, `core/channel_duplicates.py`.
 - «Планировщик/очередь» → `core/registry.py: due_sources`, `core/progress.py`, `core/recovery.py`.
 - «Ошибки сети при сборе» → `core/models.py` (классы исключений), `core/recovery.py`, `core/http_source.py`.
-- «Экспорт XMLTV» → `main.py: prepare_export`, `core/store.py: xml`, `core/export_cache.py`, `core/export_selection.py`.
+- «Экспорт XMLTV» → `api/shared.py: prepare_export`, `api/export.py`, `core/store.py: xml`,
+  `core/export_cache.py`, `core/export_selection.py`.
 - «Кэш свежести расписаний» → `core/progress.py: fresh_days/fresh_snapshot`, `core/store.py`.
 - «Docker/развёртывание» → `Dockerfile`, `compose*.yaml`, `tests/docker_*.py`.
 

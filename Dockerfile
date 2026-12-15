@@ -14,12 +14,13 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+COPY api api
 COPY core core
 COPY sources sources
 COPY webui webui
 COPY --from=picon-assets /assets picon_220x132
 COPY main.py config.json VERSION ./
-RUN python -m compileall -q core sources webui main.py
+RUN python -m compileall -q api core sources webui main.py
 RUN useradd -u 10001 -m epg && mkdir /data && chown epg:epg /data
 # COPY preserves host file permissions; keep app code root-owned and readable by epg.
 RUN chgrp -R epg /app && chmod -R g+rX /app
