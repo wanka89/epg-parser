@@ -1,7 +1,7 @@
-"""Live smoke test for Mail TV; run as python -m tests.live_mailtv."""
+"""Live smoke test for tv.mail.ru; run as python -m tests.live_tv_mail_ru."""
 import os
 from datetime import datetime
-from sources.mailtv import Source, ZONE
+from sources.tv_mail_ru import Source, ZONE
 from core.models import StopSource, ScheduleUnavailable
 
 def probe(source):

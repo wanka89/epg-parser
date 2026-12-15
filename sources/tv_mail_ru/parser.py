@@ -129,7 +129,7 @@ class Source(HTTPSource):
         self.last_channel_logo=''
     def close(self):
         super().close()
-        log.info('Mail TV timings: requests=%d throttle=%.2fs http=%.2fs',
+        log.info('tv.mail.ru timings: requests=%d throttle=%.2fs http=%.2fs',
                  self.request_count,self.wait_seconds,self.http_seconds)
     def _robots_text(self,url):
         try: return self.response(url,limit=64*1024).content.decode('utf-8-sig')
@@ -170,7 +170,7 @@ class Source(HTTPSource):
                     try:
                         parsed=json.loads(raw.decode('utf-8'))
                     except (UnicodeError,json.JSONDecodeError) as exc:
-                        raise StopSource(f'Unrecognized Mail TV JSON: {exc}') from exc
+                        raise StopSource(f'Unrecognized tv.mail.ru JSON: {exc}') from exc
         except (httpx.ConnectTimeout,httpx.ReadTimeout,httpx.ReadError) as exc:
             if self.cancelled(): raise StopSource('Collection stopped') from exc
             raise TransientNetworkError(f'Network interruption: {type(exc).__name__}') from exc
@@ -180,7 +180,7 @@ class Source(HTTPSource):
             self.http_seconds+=time.monotonic()-self.last
         if expired:
             if retried: raise StopSource('HTTP 403: stopping source (no bypass)')
-            log.info('Mail TV: schedule API returned 403; refreshing the CSRF token once')
+            log.info('tv.mail.ru: schedule API returned 403; refreshing the CSRF token once')
             self._bootstrap(refresh=True)
             return self._post(body,retried=True)
         return parsed
@@ -225,26 +225,26 @@ class Source(HTTPSource):
                     events=row.get('events')
                     if ch.id in found:
                         if found[ch.id]!=(ch,events):
-                            raise StopSource(f'Conflicting repeated Mail TV channel {ch.id}')
+                            raise StopSource(f'Conflicting repeated tv.mail.ru channel {ch.id}')
                         continue
                     found[ch.id]=(ch,events)
                 signature=tuple(sorted(page_ids))
                 if signature in page_keys:
-                    raise StopSource('Repeated Mail TV page; incomplete catalogue')
+                    raise StopSource('Repeated tv.mail.ru page; incomplete catalogue')
                 page_keys.add(signature)
-                log.info('Mail TV day=%s page=%d channels=%d unique=%d',day,number,len(items),len(found))
+                log.info('tv.mail.ru day=%s page=%d channels=%d unique=%d',day,number,len(items),len(found))
                 if not more:
                     self.cache[day]=found
                     return found
         except ScheduleNotPublished:
             raise
         except (ValueError,TypeError,OverflowError,OSError) as exc:
-            raise StopSource(f'Unrecognized Mail TV data for {day}: {exc}') from exc
-        raise StopSource('Mail TV pagination limit reached')
+            raise StopSource(f'Unrecognized tv.mail.ru data for {day}: {exc}') from exc
+        raise StopSource('tv.mail.ru pagination limit reached')
     def channels(self):
         today=datetime.now(ZONE).date()
         rows=self._day(today)
-        if not rows: raise StopSource('Empty Mail TV catalogue')
+        if not rows: raise StopSource('Empty tv.mail.ru catalogue')
         self.candidate_count=len(rows)
         return [ch for ch,_ in rows.values()]
     def schedule(self,channel,day):

@@ -1,8 +1,8 @@
 {
-  "title": "Mail TV",
+  "title": "tv.mail.ru",
   "description": "Групповая телепрограмма JSON из собственного AJAX-API сайта tv.mail.ru; по умолчанию московский регион.",
   "schema": 1,
-  "id": "mailtv",
+  "id": "tv_mail_ru",
   "catalogue_mode": "grouped",
   "host": "https://tv.mail.ru",
   "schedule_url": "https://tv.mail.ru/ajax/service/index/schedule/",

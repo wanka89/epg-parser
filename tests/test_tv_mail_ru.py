@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from unittest.mock import patch
 import httpx
 from core.models import StopSource, ScheduleNotPublished, ScheduleUnavailable
-from sources.mailtv.parser import (
+from sources.tv_mail_ru.parser import (
     Source, parse_events, parse_channel, logo_url, ZONE, RESIZER, PAGE_SIZE,
 )
 
@@ -63,7 +63,7 @@ def make_handler(schedule_fn, robots=ROBOTS, page_html=PAGE_HTML):
     return handler
 
 
-class MailTvTests(unittest.TestCase):
+class TvMailRuTests(unittest.TestCase):
     def source(self, handler, config=None):
         config = config or {'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}
         return Source(config, httpx.Client(transport=httpx.MockTransport(handler)))
@@ -142,7 +142,7 @@ class MailTvTests(unittest.TestCase):
                 items=[channel(851, name='Second', url='/moskva/channel/851/',
                                events=[event('C', eid=3)])], has_next=False))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             rows = s._day(DAY)
             self.assertEqual(len(rows), 2)
@@ -158,7 +158,7 @@ class MailTvTests(unittest.TestCase):
             requests.append(req.url.path)
             return httpx.Response(200, json=payload(items=[channel()]))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(ScheduleNotPublished):
                 s._day(DAY + timedelta(days=6))  # beyond the 8-day site window
@@ -172,7 +172,7 @@ class MailTvTests(unittest.TestCase):
                 win=[(today - timedelta(days=2) + timedelta(days=i)).isoformat()
                      for i in range(8)]))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             channels = s.channels()
             self.assertEqual([ch.id for ch in channels], ['850'])
@@ -194,7 +194,7 @@ class MailTvTests(unittest.TestCase):
                                       else PAGE_HTML.replace(TOKEN, TOKEN + 'x'))
             return make_handler(schedule_fn)(req)
         with httpx.Client(transport=httpx.MockTransport(handler)) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             rows = s._day(DAY)
             self.assertIn('850', rows)
@@ -207,7 +207,7 @@ class MailTvTests(unittest.TestCase):
         def schedule_fn(req):
             return httpx.Response(403)
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(StopSource):
                 s._day(DAY)
@@ -217,7 +217,7 @@ class MailTvTests(unittest.TestCase):
             return httpx.Response(200, json=payload(items=[channel()]))
         with httpx.Client(transport=httpx.MockTransport(
                 make_handler(schedule_fn, page_html='<html><body>no token</body></html>'))) \
-                as client, patch('sources.mailtv.time.sleep'):
+                as client, patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(StopSource):
                 s._day(DAY)
@@ -227,7 +227,7 @@ class MailTvTests(unittest.TestCase):
             raise AssertionError('network must not be used')
         with httpx.Client(transport=httpx.MockTransport(
                 make_handler(schedule_fn, robots='User-agent: *\nDisallow: /'))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(StopSource):
                 s._day(DAY)
@@ -236,7 +236,7 @@ class MailTvTests(unittest.TestCase):
         def schedule_fn(req):
             return httpx.Response(200, text='{not json', headers={'content-type': 'application/json'})
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(StopSource):
                 s._day(DAY)
@@ -245,7 +245,7 @@ class MailTvTests(unittest.TestCase):
         def schedule_fn(req):
             return httpx.Response(200, text='x', headers={'content-type': 'text/html'})
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(StopSource):
                 s._day(DAY)
@@ -258,7 +258,7 @@ class MailTvTests(unittest.TestCase):
             return httpx.Response(200, json=payload(
                 items=[channel(850, events=[event()])], has_next=True))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(StopSource):
                 s._day(DAY)
@@ -273,7 +273,7 @@ class MailTvTests(unittest.TestCase):
                 items=[channel(850, 'Different', '/moskva/channel/850/', events=[event()])],
                 has_next=False))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             with self.assertRaises(StopSource):
                 s._day(DAY)
@@ -282,7 +282,7 @@ class MailTvTests(unittest.TestCase):
         def schedule_fn(req):
             raise AssertionError('network must not be used')
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             s.cancelled = lambda: True
             with self.assertRaises(StopSource):
@@ -293,7 +293,7 @@ class MailTvTests(unittest.TestCase):
             return httpx.Response(200, json=payload(
                 items=[channel(850, events=[event()])], has_next=False))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             s._day(DAY)
             ch = parse_channel(channel(999))
@@ -304,7 +304,7 @@ class MailTvTests(unittest.TestCase):
         def schedule_fn(req):
             return httpx.Response(200, json=payload(items=[channel()]))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             with self.assertRaises(ValueError):
                 Source({'timezone': 'Europe/Kaliningrad'}, client)
             with self.assertRaises(ValueError):
@@ -317,7 +317,7 @@ class MailTvTests(unittest.TestCase):
         def schedule_fn(req):
             return httpx.Response(200, json=payload(items=[channel()]))
         with httpx.Client(transport=httpx.MockTransport(make_handler(schedule_fn))) as client, \
-                patch('sources.mailtv.time.sleep'):
+                patch('sources.tv_mail_ru.time.sleep'):
             s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2}, client)
             s._day(DAY)
             self.assertGreater(s.request_count, 0)

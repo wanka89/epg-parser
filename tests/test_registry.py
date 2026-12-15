@@ -148,3 +148,24 @@ class RegistryTests(unittest.TestCase):
             cfg=merged_config({'interval_hours':9,'sources':{'ostwest':previous}},self.registry)['sources']['ostwest']
             self.assertEqual(cfg['interval_hours'],expected)
             self.assertEqual(cfg['inherit_interval'],inherit)
+
+    def test_mailtv_settings_move_to_tv_mail_ru(self):
+        # The bundled source shipped under a mistaken name; saved settings must
+        # follow the rename without losing the user's flags.
+        raw={'sources':{'mailtv':{'enabled':True,'region':70,'delay':5,'module':'sources.mailtv'},
+                        'yandex':{'enabled':False}}}
+        self.assertTrue(migrate_legacy_flags(raw))
+        self.assertFalse(migrate_legacy_flags(raw))
+        self.assertNotIn('mailtv',raw['sources'])
+        self.assertEqual(raw['sources']['tv_mail_ru'],
+                         {'enabled':True,'region':70,'delay':5,'module':'sources.tv_mail_ru'})
+        cfg=merged_config(raw,self.registry)
+        self.assertNotIn('mailtv',cfg['sources'])
+        self.assertEqual(cfg['sources']['tv_mail_ru']['enabled'],True)
+        self.assertEqual(cfg['sources']['tv_mail_ru']['region'],70)
+
+    def test_tv_mail_ru_registered(self):
+        module,meta=self.registry['tv_mail_ru']
+        self.assertEqual(meta['id'],'tv_mail_ru')
+        self.assertEqual(meta['catalogue_mode'],'grouped')
+        self.assertFalse(self.config['sources']['tv_mail_ru']['enabled'])

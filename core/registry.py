@@ -61,6 +61,13 @@ def migrate_common(raw):
 def migrate_legacy_flags(raw):
     """Remove obsolete switches without silently enabling a previously blocked job."""
     changed=False
+    # The source was added under a mistaken name; move its saved settings over.
+    entry=raw.get('sources',{}).get('mailtv')
+    if entry is not None and 'tv_mail_ru' not in raw.get('sources',{}):
+        raw['sources'].pop('mailtv')
+        entry['module']='sources.tv_mail_ru'
+        raw['sources']['tv_mail_ru']=entry
+        changed=True
     for cfg in raw.get('sources',{}).values():
         if 'authorized' in cfg:
             if cfg['authorized'] is not True:

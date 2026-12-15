@@ -94,6 +94,50 @@ class StoreDbTests(unittest.TestCase):
                 with store.db() as c:
                     c.execute('SELECT 1').fetchone()
 
+    def test_mailtv_rows_migrate_on_open(self):
+        # The bundled source shipped under a mistaken name ('mailtv'); the site
+        # is tv.mail.ru. A volume written by the old code must be migrated the
+        # first time Store opens it.
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'store.db'
+            conn = sqlite3.connect(path)
+            conn.executescript('''CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, source TEXT, name TEXT);
+            CREATE TABLE IF NOT EXISTS programmes(channel TEXT, day TEXT, start TEXT, stop TEXT, title TEXT, description TEXT);
+            CREATE TABLE IF NOT EXISTS schedule_updates(channel TEXT, day TEXT, updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_catalogues(source TEXT PRIMARY KEY, discovered_at TEXT NOT NULL, scope TEXT NOT NULL, ids TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS channel_attempts(source TEXT NOT NULL, scope TEXT NOT NULL, channel TEXT NOT NULL, attempted_at TEXT NOT NULL, PRIMARY KEY(source,scope,channel));
+            CREATE TABLE IF NOT EXISTS logical_members(raw_id TEXT PRIMARY KEY, logical_id TEXT NOT NULL, priority INTEGER NOT NULL);''')
+            conn.execute("INSERT INTO channels(id,source,name) VALUES ('mailtv.850','mailtv','Test')")
+            conn.execute("INSERT INTO programmes(channel,day,start,stop,title) VALUES ('mailtv.850','2026-12-16','a','b','A')")
+            conn.execute("INSERT INTO schedule_updates(channel,day,updated_at) VALUES ('mailtv.850','2026-12-16','now')")
+            conn.execute("INSERT INTO source_catalogues VALUES ('mailtv','now','{}','[]')")
+            conn.execute("INSERT INTO channel_attempts VALUES ('mailtv','{}','850','now')")
+            conn.execute("INSERT INTO logical_members VALUES ('mailtv.850','group1',0)")
+            conn.commit()
+            conn.close()
+            store = Store(path)  # open: migrations run in __init__
+            with store.db() as c:
+                self.assertEqual(
+                    c.execute("SELECT id,source FROM channels").fetchall(),
+                    [('tv_mail_ru.850', 'tv_mail_ru')])
+                self.assertEqual(
+                    c.execute("SELECT channel FROM programmes").fetchall(),
+                    [('tv_mail_ru.850',)])
+                self.assertEqual(
+                    c.execute("SELECT source FROM source_catalogues").fetchall(),
+                    [('tv_mail_ru',)])
+                self.assertEqual(
+                    c.execute("SELECT source FROM channel_attempts").fetchall(),
+                    [('tv_mail_ru',)])
+                self.assertEqual(
+                    c.execute("SELECT raw_id FROM logical_members").fetchall(),
+                    [('tv_mail_ru.850',)])
+                self.assertEqual(
+                    c.execute("SELECT name FROM data_migrations WHERE name='mailtv_rename_tv_mail_ru_v1'").fetchall(),
+                    [('mailtv_rename_tv_mail_ru_v1',)])
+            # Reopening again must not re-apply or fail.
+            store = Store(path)
+
 
 if __name__ == '__main__':
     unittest.main()

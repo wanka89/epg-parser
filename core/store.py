@@ -38,6 +38,7 @@ class Store:
             if 'name_verified' not in channel_columns:
                 c.execute("ALTER TABLE channels ADD COLUMN name_verified INTEGER NOT NULL DEFAULT 0")
             self._migrate_tricolor_entities(c)
+            self._migrate_mailtv_rename(c)
     @staticmethod
     def _migrate_tricolor_entities(c):
         c.execute('CREATE TABLE IF NOT EXISTS data_migrations(name TEXT PRIMARY KEY)')
@@ -53,6 +54,43 @@ class Store:
         c.create_function('decode_epg_required',1,required)
         c.execute("UPDATE programmes SET title=decode_epg_required(title), description=decode_epg_entities(description) WHERE channel IN (SELECT id FROM channels WHERE source='tricolor') AND (instr(title,'&')>0 OR instr(description,'&')>0)")
         c.execute("UPDATE channels SET name=decode_epg_required(name) WHERE source='tricolor' AND instr(name,'&')>0")
+        c.execute('INSERT INTO data_migrations(name) VALUES (?)',(key,))
+    @staticmethod
+    def _migrate_mailtv_rename(c):
+        # The bundled source shipped under a mistaken name ('mailtv'); the site
+        # is tv.mail.ru. Move every row stored under the old source/IDs.
+        c.execute('CREATE TABLE IF NOT EXISTS data_migrations(name TEXT PRIMARY KEY)')
+        key='mailtv_rename_tv_mail_ru_v1'
+        if c.execute('SELECT 1 FROM data_migrations WHERE name=?',(key,)).fetchone():
+            return
+        # Storage tables always exist here. Subsystem tables (catalogues,
+        # picon, logical groups) exist on a legacy volume from its earlier
+        # opens; on a fresh store they are not created yet, so guard each
+        # rewrite by table presence instead of failing.
+        c.execute("UPDATE channels SET source='tv_mail_ru', id=replace(id,'mailtv.','tv_mail_ru.') WHERE source='mailtv'")
+        c.execute("UPDATE programmes SET channel=replace(channel,'mailtv.','tv_mail_ru.') WHERE channel LIKE 'mailtv.%'")
+        c.execute("UPDATE schedule_updates SET channel=replace(channel,'mailtv.','tv_mail_ru.') WHERE channel LIKE 'mailtv.%'")
+        c.execute("UPDATE channel_time_offsets SET channel=replace(channel,'mailtv.','tv_mail_ru.') WHERE channel LIKE 'mailtv.%'")
+        c.execute("UPDATE source_catalogues SET source='tv_mail_ru' WHERE source='mailtv'")
+        c.execute("UPDATE source_runs SET source='tv_mail_ru' WHERE source='mailtv'")
+        for table,column,prefix in [
+            ('channel_attempts','source',False),
+            ('channel_diagnostics','source',False),
+            ('source_recovery','source',False),
+            ('picon_bindings','channel',True),
+            ('picon_attempts','channel',True),
+            ('picon_processing','channel',True),
+            ('picon_backgrounds','channel',True),
+            ('logical_members','raw_id',True),
+            ('logical_member_profiles','raw_id',True),
+            ('logical_alias_rejections','raw_id',True),
+        ]:
+            if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+                continue
+            if prefix:
+                c.execute(f"UPDATE {table} SET {column}=replace({column},'mailtv.','tv_mail_ru.') WHERE {column} LIKE 'mailtv.%'")
+            else:
+                c.execute(f"UPDATE {table} SET {column}='tv_mail_ru' WHERE {column}='mailtv'")
         c.execute('INSERT INTO data_migrations(name) VALUES (?)',(key,))
     @contextmanager
     def db(self):
