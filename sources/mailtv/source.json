@@ -1,0 +1,31 @@
+{
+  "title": "Mail TV",
+  "description": "Групповая телепрограмма JSON из собственного AJAX-API сайта tv.mail.ru; по умолчанию московский регион.",
+  "schema": 1,
+  "id": "mailtv",
+  "catalogue_mode": "grouped",
+  "host": "https://tv.mail.ru",
+  "schedule_url": "https://tv.mail.ru/ajax/service/index/schedule/",
+  "page_url": "https://tv.mail.ru/moskva/",
+  "page_size": 30,
+  "defaults": {
+    "enabled": false,
+    "timezone": "Europe/Moscow",
+    "region": 70,
+    "delay": 3
+  },
+  "fields": {
+    "region": {
+      "label": "ID региона (Москва — 70)",
+      "type": "int",
+      "min": 1,
+      "max": 999999
+    },
+    "delay": {
+      "label": "Пауза между запросами, сек.",
+      "type": "int",
+      "min": 2,
+      "max": 60
+    }
+  }
+}
