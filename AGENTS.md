@@ -2,6 +2,17 @@
 
 Этот файл заменяет полное исследование кода: здесь карта проекта, ключевые контракты и правила, чтобы агент мог сразу приступить к задаче.
 
+## Что НЕ читать целиком (экономия токенов)
+
+- `main.py` (~2500 строк) — ищи нужную функцию по имени (`grep -n 'def collect'`), не открывай файл целиком.
+- `CHANGELOG.md` — только последние 10 версий; старые в `docs/changelog/archive.md`, ищи по `^## 0\.0\.1\.NNN`.
+- `webui/static/app.js` (213 КБ) — только через поиск по имени функции/строки.
+- `sources/*/channels.json`, `regions.json`, `picon_220x132/` — это данные и картинки, не код; в контекст не нужны.
+- `data/` (если существует) — рантайм-данные SQLite.
+- Тесты `tests/docker_*.py` — читаются только когда задача про Docker.
+
+Правило: сначала `grep` по имени символа → потом чтение 50–100 строк вокруг совпадения, а не весь файл.
+
 ## Что это
 
 **Modular EPG** (v0.0.1.156, см. `VERSION`) — EPG-сервер: FastAPI + SQLite + Docker Compose.
@@ -23,7 +34,7 @@ tests/                  # ~40 тестовых модулей + docker smoke/pro
 Dockerfile              # двухэтапная сборка, пользователь epg, volume /data
 compose.yaml            # локальный запуск; compose.ghcr.yaml — из GHCR
 config.json             # стартовый конфиг (копируется в $EPG_DATA/config.json)
-CHANGELOG.md            # очень подробная история версий — читать сверху вниз
+CHANGELOG.md            # последние 10 версий; старые — docs/changelog/archive.md (только поиск!)
 ```
 
 ### core/ — по подсистемам
@@ -128,8 +139,14 @@ CI: `.github/workflows/ci.yml` (тесты), `live-yandex.yml` (live-прове�
 - «Новый источник» → скопировать паттерн `sources/ostwest/` (самый маленький полный пример),
   зарегистрировать через `SOURCE_META`, добавить тест по образцу `tests/test_ostwest.py`.
 - «Выдача XMLTV / профилей» → `prepare_export`, `store.xml`, `core/standalone_epg.py`.
-- «Пиконы» → раздел README про 0.0.1.142–0.0.1.156 (там точная семантика каждой фичи).
-- «UI» → `webui/static/app.js` (весь фронт), тест `tests/test_ui_lists.cjs` (node).
+- «Пиконы» → `core/picon_*.py` + поиск в `docs/changelog/archive.md` по `^## 0\.0\.1\.14[2-9]`.
+- «UI» → `webui/static/app.js` (весь фронт, но только grep!), тест `tests/test_ui_lists.cjs` (node).
+- «Автообъединение/дубликаты» → `core/auto_merge.py`, `core/group_audit.py`, `core/channel_duplicates.py`.
+- «Планировщик/очередь» → `core/registry.py: due_sources`, `core/progress.py`, `core/recovery.py`.
+- «Ошибки сети при сборе» → `core/models.py` (классы исключений), `core/recovery.py`, `core/http_source.py`.
+- «Экспорт XMLTV» → `main.py: prepare_export`, `core/store.py: xml`, `core/export_cache.py`, `core/export_selection.py`.
+- «Кэш свежести расписаний» → `core/progress.py: fresh_days/fresh_snapshot`, `core/store.py`.
+- «Docker/развёртывание» → `Dockerfile`, `compose*.yaml`, `tests/docker_*.py`.
 
-CHANGELOG.md содержит построчные описания почти всех фич — при спорной семантике
-читай запись соответствующей версии, а не только код.
+При спорной семантике фичи читай запись её версии в CHANGELOG.md (последние) или
+`docs/changelog/archive.md` (старые) — поиск по `^## 0\.0\.1\.NNN`, не весь файл.
