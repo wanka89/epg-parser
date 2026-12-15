@@ -1,0 +1,32 @@
+name: Live EPG - Mail TV
+on:
+  workflow_dispatch:
+    inputs:
+      authorized:
+        description: Confirm permission for automated source access and data use
+        type: boolean
+        default: false
+        required: true
+  push:
+    paths:
+      - 'tests/live_mailtv.py'
+      - '.github/workflows/live-mailtv.yml'
+permissions:
+  contents: read
+concurrency:
+  group: live-mailtv
+  cancel-in-progress: false
+jobs:
+  live:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.authorized)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EPG_LIVE_AUTHORIZED: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m tests.live_mailtv
