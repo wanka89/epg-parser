@@ -90,7 +90,7 @@ class MailTvTests(unittest.TestCase):
             parse_channel('not a dict')
 
     def test_parse_events_bounds(self):
-        raw = [event('A', eid=1, sh=5, eh=6), event('B', eid=2, sh=6, eh=8)]
+        raw = [event('A', eid=1, sh=5, eh=6, em=0), event('B', eid=2, sh=6, eh=8)]
         events = parse_events(raw, DAY)
         self.assertEqual(events[0].start, datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc))
         self.assertEqual(events[0].stop, datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc))
@@ -121,7 +121,7 @@ class MailTvTests(unittest.TestCase):
             self.assertEqual(params_of(req)['region_id'], '70')
             if page == '1':
                 return httpx.Response(200, json=payload(
-                    items=[channel(850, events=[event('A'), event('B', eid=2, sh=6, eh=8)])],
+                    items=[channel(850, events=[event('A'), event('B', eid=2, sh=7, eh=8)])],
                     has_next=True))
             return httpx.Response(200, json=payload(
                 items=[channel(851, name='Second', url='/moskva/channel/851/',

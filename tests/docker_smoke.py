@@ -243,7 +243,7 @@ assert dashboard["system"]["uptime_seconds"]>=0
 assert dashboard["export"]["gzip_url"]==BASE+"/epg.xml.gz"
 assert dashboard["export"]["last_generation"]["gzip_bytes"]>0
 assert dashboard["export"]["cache_state"]=="ready"
-assert {s["id"] for s in dashboard["sources"]}=={"demo","yandex","tricolor","ostwest"}
+assert {s["id"] for s in dashboard["sources"]}=={"demo","yandex","tricolor","ostwest","mailtv"}
 assert next(s for s in dashboard["sources"] if s["id"]=="ostwest")["catalogue_channels"]==1
 assert "экспериментальный модуль".encode() not in home
 for id in ("total-desc","archive-limit","overview-connection","overview-cache-state","overview-events"):
