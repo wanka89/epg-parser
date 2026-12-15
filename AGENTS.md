@@ -4,7 +4,8 @@
 
 ## Что НЕ читать целиком (экономия токенов)
 
-- `main.py` (~2500 строк) — ищи нужную функцию по имени (`grep -n 'def collect'`), не открывай файл целиком.
+- `README.md` (566 строк) — пересказ истории версий (132 секции), дублирует CHANGELOG; целиком не читать.
+- `main.py` (~2100 строк) — ищи нужную функцию по имени (`grep -n 'def collect'`), не открывай файл целиком.
 - `CHANGELOG.md` — только последние 10 версий; старые в `docs/changelog/archive.md`, ищи по `^## 0\.0\.1\.NNN`.
 - `webui/static/app.js` (213 КБ) — только через поиск по имени функции/строки.
 - `sources/*/channels.json`, `regions.json`, `picon_220x132/` — это данные и картинки, не код; в контекст не нужны.
@@ -25,7 +26,7 @@ UI-сообщения и комментарии во многих местах �
 ## Карта проекта
 
 ```
-main.py                 # всё приложение: сбор, планировщик, все HTTP-эндпоинты (~2500 строк)
+main.py                 # всё приложение: сбор, планировщик, все HTTP-эндпоинты (~2100 строк)
 core/                   # ~50 модулей доменной логики
 sources/                # модули источников (плагинаются реестром)
 webui/                  # index.html + static/app.js + app.css (SPA)
@@ -121,8 +122,14 @@ CHANGELOG.md            # последние 10 версий; старые — d
 ## Команды
 
 ```powershell
-# Тесты (EPG_TEST_MODE=1 включает test_only источники)
-$env:EPG_TEST_MODE='1'; python -m pytest tests/ -x -q
+# Тесты — каноничная команда CI (EPG_TEST_MODE=1 включает test_only источники):
+$env:EPG_TEST_MODE='1'; python -m unittest discover -s tests -q
+# (pytest тоже работает, если установлен; в requirements.txt его нет)
+
+# Перед коммитом — тот же набор, что гоняет CI:
+python -m compileall -q core sources tests main.py
+node --check webui/static/app.js
+node tests/test_ui_lists.cjs
 
 # Запуск приложения локально (данные в ./data)
 uvicorn main:app --host 127.0.0.1 --port 8000
@@ -132,6 +139,12 @@ docker compose up --build        # compose.yaml
 ```
 
 CI: `.github/workflows/ci.yml` (тесты), `live-yandex.yml` (live-проверка Яндекса).
+
+**Шум тестов на Windows**: полный прогон выводит ~250 «ERROR» вида
+`PermissionError [WinError 32]` при удалении временных каталогов (незакрытые
+соединения SQLite, `core/store.py: db()`); тела тестов при этом проходят.
+Это шум окружения, не регрессия — в CI (Linux) прогон зелёный
+(424 теста, ~60 с). Реальную поломку ищи по трейсбеку вне cleanup.
 
 ## Где смотреть, если что-то конкретно
 
