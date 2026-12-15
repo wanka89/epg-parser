@@ -133,9 +133,9 @@ class MailTvTests(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(len(s.schedule(rows['850'][0], DAY)), 2)
             self.assertEqual(len(s.schedule(rows['851'][0], DAY)), 1)
-            self.assertEqual(len(requests), 4)  # robots + page + two schedule posts
+            self.assertEqual(len(requests), 2)  # one POST per page of the day
             self.assertEqual(len(s._day(DAY)), 2)
-            self.assertEqual(len(requests), 4)  # cached, no new requests
+            self.assertEqual(len(requests), 2)  # cached, no new requests
 
     def test_day_outside_window_is_not_published(self):
         requests = []
