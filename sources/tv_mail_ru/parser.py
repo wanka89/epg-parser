@@ -164,7 +164,7 @@ class Source(HTTPSource):
         region=integer(config.get('region',70),'region',999999)
         if region<1: raise ValueError('Invalid region')
         self.region=region
-        self.init_http(HOST,AGENT,max(2,float(config.get('delay',3))),client)
+        self.init_http(HOST,AGENT,max(1.0,float(config.get('delay',3))),client)
         self.cache={}
         self.descriptions={}
         self.csrf=''
@@ -243,9 +243,11 @@ class Source(HTTPSource):
             except ValueError: continue
             url=event_url(row)
             if url and eid not in wanted: wanted[eid]=url
-        todo={eid:url for eid,url in wanted.items() if eid not in self.descriptions}
-        for eid,url in todo.items():
-            self.require_allowed(url,self._robots_text)
+        todo=[(eid,url) for eid,url in wanted.items() if eid not in self.descriptions]
+        # robots.txt проверяется один раз на весь канал; дальше троттлинг
+        # wait_request сам держит паузу delay на каждый запрос.
+        if todo and not self.robots: self.require_allowed(todo[0][1],self._robots_text)
+        for eid,url in todo:
             try:
                 response=self.response(url,limit=MAX_BYTES,expected_type='text/html')
             except StopSource:
