@@ -12,7 +12,8 @@
     "enabled": false,
     "timezone": "Europe/Moscow",
     "region": 70,
-    "delay": 3
+    "delay": 3,
+    "description_limit": 8
   },
   "fields": {
     "region": {
@@ -26,6 +27,12 @@
       "type": "int",
       "min": 1,
       "max": 60
+    },
+    "description_limit": {
+      "label": "Описаний передач на канал за сбор, шт. (0 — не собирать; страница описания тяжёлая)",
+      "type": "int",
+      "min": 0,
+      "max": 400
     }
   }
 }

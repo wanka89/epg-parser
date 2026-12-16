@@ -175,6 +175,36 @@ class TvMailRuTests(unittest.TestCase):
             self.assertEqual([e.description for e in events2], ['Описание передачи'] * 2)
             self.assertEqual(len(fetched), 2)
 
+    def test_description_limit_caps_fetches(self):
+        # Описания — самая дорогая часть сбора: лимит ограничивает число
+        # тяжёлых страниц на канал, расписание от него не зависит.
+        fetched = []
+        def schedule_fn(req):
+            return httpx.Response(200, json=payload(items=[channel(events=[
+                event('A'), event('B', eid=2, sh=7, eh=8), event('C', eid=3, sh=9, eh=10)])],
+                has_next=False))
+        def event_fn(path):
+            fetched.append(path)
+            return httpx.Response(200, headers={'content-type': 'text/html'},
+                              content=event_page(description='Описание').encode('utf-8'))
+        with httpx.Client(transport=httpx.MockTransport(
+                make_handler(schedule_fn, event_fn=event_fn))) as client, \
+                patch('sources.tv_mail_ru.time.sleep'):
+            s = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2,
+                        'description_limit': 2}, client)
+            events = s.schedule(parse_channel(channel()), DAY)
+            self.assertEqual(len(events), 3)  # расписание полное, без потерь
+            self.assertEqual([e.description for e in events], ['Описание', 'Описание', ''])
+            self.assertEqual(len(fetched), 2)  # limit respected, third event skipped
+            # 0 отключает описания полностью.
+            s2 = Source({'timezone': 'Europe/Moscow', 'region': 70, 'delay': 2,
+                         'description_limit': 0}, client)
+            events2 = s2.schedule(parse_channel(channel()), DAY)
+            self.assertEqual([e.description for e in events2], ['', '', ''])
+            self.assertEqual(len(fetched), 2)  # no new page requests
+            with self.assertRaises(ValueError):  # за границами поля формы
+                Source({'timezone': 'Europe/Moscow', 'description_limit': 401}, client)
+
     def test_description_page_absent_keeps_schedule(self):
         def schedule_fn(req):
             return httpx.Response(200, json=payload(items=[channel(events=[event()])], has_next=False))

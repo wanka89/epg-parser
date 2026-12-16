@@ -1,4 +1,6 @@
 data/
+data-scratch/
+data-scratch-test/
 __pycache__/
 *.py[cod]
 .venv/

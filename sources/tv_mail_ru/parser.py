@@ -164,6 +164,10 @@ class Source(HTTPSource):
         region=integer(config.get('region',70),'region',999999)
         if region<1: raise ValueError('Invalid region')
         self.region=region
+        # Описания — самый дорогой запрос сбора (страница события тяжёлая и
+        # идёт с паузой delay). Лимит на канал за день ограничивает время
+        # прогона; 0 отключает описания полностью, расписание не зависит.
+        self.description_limit=integer(config.get('description_limit',8),'description limit',400)
         self.init_http(HOST,AGENT,max(1.0,float(config.get('delay',3))),client)
         self.cache={}
         self.descriptions={}
@@ -244,6 +248,7 @@ class Source(HTTPSource):
             url=event_url(row)
             if url and eid not in wanted: wanted[eid]=url
         todo=[(eid,url) for eid,url in wanted.items() if eid not in self.descriptions]
+        todo=todo[:self.description_limit]
         # robots.txt проверяется один раз на весь канал; дальше троттлинг
         # wait_request сам держит паузу delay на каждый запрос.
         if todo and not self.robots: self.require_allowed(todo[0][1],self._robots_text)
